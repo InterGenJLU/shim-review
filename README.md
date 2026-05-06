@@ -127,12 +127,14 @@ The `SHIM_COMMIT_SHA` artifact emitted by the build records the upstream commit 
 
 `https://github.com/InterGenJLU/shim-review/tree/intergenos-shim-x64-20260515`
 
-The submission branch is created in the `InterGenJLU/shim-review` fork of `rhboot/shim-review`. The build inputs (Dockerfile, vendor cert, SBAT entries, signing script) live in the InterGenOS main repo and are referenced from the submission branch:
+The submission branch is created in the `InterGenJLU/shim-review` fork of `rhboot/shim-review`. The submission is **self-contained**: every input the reviewer needs to reproduce the build lives at this repo's root (`Dockerfile`, `vendor_cert.{der,pem}`, `sbat.intergenos.csv`, `SHIM_COMMIT_SHA`, `shimx64.efi`, `logs/`).
 
-- `docker/shim-build/Dockerfile` — reproducible container build (produces unsigned `shimx64.efi`)
-- `docker/shim-build/vendor-cert/intergenos-secure-boot-ca.{pem,der}` — public vendor cert (private half on NK#1 PIV slot 9c)
-- `docker/shim-build/sbat/sbat.intergenos.csv` — InterGenOS SBAT vendor entry
-- `scripts/sign-shim.sh` — workstation-side NK#1 signing helper (PKCS#11 + sbsign)
+The canonical sources of these inputs (mirrored here from the InterGenOS main repo at `https://github.com/InterGenJLU/intergenos`):
+
+- `docker/shim-build/Dockerfile` (master) → `Dockerfile` (here, root) — reproducible container build (produces unsigned `shimx64.efi`)
+- `docker/shim-build/vendor-cert/intergenos-secure-boot-ca.{pem,der}` (master) → `vendor_cert.{pem,der}` (here, root) — public vendor cert (private half on NK#1 PIV slot 9c)
+- `docker/shim-build/sbat/sbat.intergenos.csv` (master) → `sbat.intergenos.csv` (here, root) — InterGenOS SBAT vendor entry
+- `scripts/sign-shim.sh` (master only) — workstation-side NK#1 signing helper (PKCS#11 + sbsign); not invoked during the reproducible Docker build (signing is an out-of-container step)
 
 ---
 
@@ -197,7 +199,7 @@ References:
 
 **Yes — `grub,5` per upstream baseline, plus InterGenOS-vendor `grub.intergenos,1` per `packages/core/grub/sbat.csv` on master.**
 
-Build precheck `scripts/sign-release.sh` enforces this architecturally: it blocks builds whose generations fall below upstream `SbatLevel_Variable.txt` (Tails-6.5-class footgun mitigation per the Q-SBAT resolution).
+Build precheck `scripts/check-sbat-generations.sh` enforces this architecturally — invoked by both `scripts/build-grub-standalone.sh` (before module-set baking) AND `scripts/sign-release.sh` (before signing). It parses `packages/core/grub/sbat.csv` and `docker/shim-build/sbat/sbat.intergenos.csv` and blocks builds whose vendor entry generations fall below documented upstream baselines (`sbat`≥1, `shim`≥4 per rhboot/shim 16.1, `grub`≥5 per GRUB 2.14; vendor extensions `*.intergenos` ≥1). The Tails-6.5-class footgun (a vendor SBAT generation rolling back below upstream revocation policy) is the canonical case the precheck mitigates per the Q-SBAT resolution. Reviewer-runnable test fixture at `tests/sbat/test_check_sbat_generations.sh` exercises both PASS and manufactured-downgrade REJECT cases (3/3 PASS as of master).
 
 The complete SBAT block on master across all signed binaries:
 
@@ -360,14 +362,15 @@ Both hosts produce byte-identical SHAs despite different physical hardware, diff
 
 ```
 docker build --build-arg SOURCE_DATE_EPOCH=1746489600 \
-    -t intergenos-shim-builder \
-    -f docker/shim-build/Dockerfile .
+    -t intergenos-shim-builder .
 docker create --name extract intergenos-shim-builder
 docker cp extract:/out/. ./b2-output/
 docker rm extract
 sha256sum b2-output/intergenos-shim-16.1.tar
 sha256sum b2-output/shimx64.efi
 ```
+
+The `Dockerfile` at this submission repo's root is self-contained — it COPYs the vendor cert (`vendor_cert.{der,pem}`) and SBAT CSV (`sbat.intergenos.csv`) from this repo's root, so reviewers do not need to clone the InterGenOS main repo to run the build.
 
 Plus `scripts/verify-b2-reproducibility.sh` graduates this into a 9-check harness (tarball SHA, shim binary SHA, vendor_cert.der SHA, vendor_cert.pem SHA, SHIM_COMMIT_SHA, sbat.intergenos.csv SHA, SBAT section dump, PE metadata, DER/PEM cert consistency).
 

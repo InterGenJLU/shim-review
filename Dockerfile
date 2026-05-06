@@ -9,12 +9,16 @@
 # this repo's pinned cert MUST produce the same sha256sum on the output
 # tarball.
 #
-# Usage:
+# Usage (from this repo's root):
 #   docker build \
 #     --build-arg SOURCE_DATE_EPOCH=1746489600 \
-#     -t intergenos-shim-builder \
-#     -f docker/shim-build/Dockerfile .
+#     -t intergenos-shim-builder .
 #   docker run --rm -v $(pwd)/build-output:/out intergenos-shim-builder
+#
+# This Dockerfile is SELF-CONTAINED to the shim-review submission repo.
+# All inputs (vendor cert + SBAT CSV) live at this repo's root and are
+# COPY'd from there. Reviewers do not need to clone the InterGenOS main
+# repo to run this build — submission is structurally complete.
 
 # -----------------------------------------------------------------------------
 # Pinned base image — Debian 12 bookworm-slim, digest-locked
@@ -102,8 +106,8 @@ RUN git clone --depth 1 --branch ${SHIM_VERSION} --recurse-submodules --shallow-
 # docs/signing-key.md. Private half is hardware-bound to NK#1's PIV applet
 # and physically cannot be extracted; only the public cert lives in repo.
 # -----------------------------------------------------------------------------
-COPY docker/shim-build/vendor-cert/intergenos-secure-boot-ca.der /build/vendor_cert.der
-COPY docker/shim-build/vendor-cert/intergenos-secure-boot-ca.pem /build/vendor_cert.pem
+COPY vendor_cert.der /build/vendor_cert.der
+COPY vendor_cert.pem /build/vendor_cert.pem
 
 # -----------------------------------------------------------------------------
 # InterGenOS SBAT vendor entry
@@ -112,7 +116,7 @@ COPY docker/shim-build/vendor-cert/intergenos-secure-boot-ca.pem /build/vendor_c
 # below is generation 1; bump only when an InterGenOS shim version needs to
 # be revoked via SBAT enforcement.
 # -----------------------------------------------------------------------------
-COPY docker/shim-build/sbat/sbat.intergenos.csv /build/shim/data/sbat.intergenos.csv
+COPY sbat.intergenos.csv /build/shim/data/sbat.intergenos.csv
 
 # -----------------------------------------------------------------------------
 # Build the shim binary with embedded vendor cert + SBAT entries.
